@@ -1,0 +1,16 @@
+# Full MEG-MASC download from download.py (~107 GB)
+/meg-masc/
+
+# Extracted copy of MEG-MASC_sample.zip
+/MEG-MASC_sample/
+
+# Other large MEG datasets, if downloaded here
+/LibriBrain/
+/SpanishBCBL/
+
+# Partial downloads and common MEG / derived data formats
+*.part
+*.con
+*.mrk
+*.fif
+derivatives/
