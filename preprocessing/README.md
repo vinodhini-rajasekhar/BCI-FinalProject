@@ -45,6 +45,41 @@ python preprocessing/epoch_meg_masc.py --subjects 01
 Useful options: `--kinds words` or `--kinds phonemes` to make one dataset, `--tmin/--tmax` for the
 window, `--dtype float16` to halve disk use, and `--skip-existing` to resume.
 
+## Running on the Duke CS cluster
+
+[`slurm_epoch.sh`](slurm_epoch.sh) runs one subject per SLURM array task on the `compsci` (CPU)
+partition. Data goes to `/usr/project/xtmp/$USER/meg-masc`, the large scratch space. It is not backed
+up, so keep anything important in the repository or elsewhere. Do the heavy work in jobs, not on the
+login node.
+
+One-time setup, from your home directory on `login.cs.duke.edu`:
+
+```bash
+git clone -b preprocessing-epochs https://github.com/vinodhini-rajasekhar/BCI-FinalProject.git
+cd BCI-FinalProject
+python3 -m venv ~/venvs/bci
+~/venvs/bci/bin/pip install -r requirements.txt
+mkdir -p logs /usr/project/xtmp/$USER
+```
+
+Download the shared metadata (participants, events and sidecars for all subjects, under 1 GB, no raw
+MEG) once, so parallel jobs do not write the same files at the same time:
+
+```bash
+srun -p compsci --mem=4G --time=1:00:00 ~/venvs/bci/bin/python dataset/download.py --no-meg --no-stimuli --out /usr/project/xtmp/$USER/meg-masc
+```
+
+Test on subject 01, then run all 27 (at most 6 at a time):
+
+```bash
+sbatch --array=1 preprocessing/slurm_epoch.sh
+sbatch preprocessing/slurm_epoch.sh
+```
+
+Check jobs with `squeue -u $USER` and read logs in `logs/`. Outputs land in
+`/usr/project/xtmp/$USER/meg-masc/derivatives/epochs/`. Pass extra script options with `EXTRA`, for
+example `EXTRA="--dtype float16" sbatch preprocessing/slurm_epoch.sh`.
+
 ## Output
 
 ```
