@@ -80,6 +80,18 @@ Check jobs with `squeue -u $USER` and read logs in `logs/`. Outputs land in
 `/usr/project/xtmp/$USER/meg-masc/derivatives/epochs/`. Pass extra script options with `EXTRA`, for
 example `EXTRA="--dtype float16" sbatch preprocessing/slurm_epoch.sh`.
 
+## Decoding check
+
+[`check_decoding.py`](check_decoding.py) repeats the MEG-MASC paper's validation on the saved epochs:
+a linear classifier (StandardScaler + LDA) is trained on the 208 sensors at each time point, with
+folds split by sentence, and scored with ROC AUC (chance 0.5). It decodes phoneme voicing and
+frequent vs. rare words. If labels and brain data line up, AUC stays near 0.5 before onset and rises
+above it from about 0.1 s. It saves a plot and a CSV in `<epochs_dir>/decoding_check/`.
+
+```bash
+srun -p compsci --mem=32G --time=1:00:00 ~/venvs/bci/bin/python preprocessing/check_decoding.py /usr/project/xtmp/$USER/meg-masc/derivatives/epochs --subject 01 --session 0
+```
+
 ## Output
 
 ```

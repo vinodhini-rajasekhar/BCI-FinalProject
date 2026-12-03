@@ -2,3 +2,5 @@ mne>=1.6
 mne-bids>=0.15
 numpy
 pandas
+scikit-learn
+matplotlib
