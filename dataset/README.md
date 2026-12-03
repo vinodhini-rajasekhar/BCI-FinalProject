@@ -32,6 +32,11 @@ a download script for the full data, and notes on the other MEG datasets used by
 into one BIDS tree at `dataset/meg-masc/`, which is git-ignored. It skips files that are already
 downloaded at the right size, so you can re-run it to resume.
 
+OSF rate-limits its API (HTTP 429 "Too Many Requests"). The script then waits and retries, and it
+saves the file list of each OSF component in `meg-masc/.osf_listing/`, so later runs skip the slow
+listing step (use `--refresh-listing` to list again). For higher rate limits, create a personal access
+token on osf.io (Settings, Personal access tokens) and put it in the `OSF_TOKEN` environment variable.
+
 ```bash
 python dataset/download.py --dry-run                     # list files and total size only
 python dataset/download.py --no-meg                      # everything except raw MEG (~1 GB)
