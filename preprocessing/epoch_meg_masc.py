@@ -46,6 +46,7 @@ Loading the result in Python
 import argparse
 import ast
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -198,6 +199,7 @@ def iter_bids(args):
                         (Path(args.out) / f"sub-{sub}" / f"{rec}_{k}_X.npy").exists()
                         for k in args.kinds):
                     print(f"{rec}: already done, skipping", file=sys.stderr)
+                    args.n_skipped += 1
                     continue
                 try:
                     raw = mne_bids.read_raw_bids(bp, verbose="ERROR")
@@ -293,6 +295,7 @@ def main():
 
     recordings = iter_sample(args.sample) if args.sample else iter_bids(args)
     info, n = None, 0
+    args.n_skipped = 0
     for raw, meta, rec, ids in recordings:
         print(f"{rec}", file=sys.stderr)
         rec_dir = Path(args.out) / f"sub-{ids['subject']}"
@@ -300,13 +303,20 @@ def main():
         info = process_recording(raw, meta, rec, ids, rec_dir, args) or info
         n += 1
 
+    if info is None and args.n_skipped:
+        print(f"Nothing to do: all {args.n_skipped} matching recording(s) already done.",
+              file=sys.stderr)
+        return
     if info is None:
         sys.exit("No recordings processed. Check --bids-root / --sample and the filters.")
     info.update(units="fT", shape="(trials, channels, times)", phonemes=PHONEMES,
                 params={k: v for k, v in vars(args).items()
                         if k in ("tmin", "tmax", "baseline", "l_freq", "h_freq", "decim",
                                  "clip_percentile", "dtype")})
-    (Path(args.out) / "epochs_info.json").write_text(json.dumps(info, indent=1))
+    # Parallel jobs write the same content; write-then-rename so readers never see half a file.
+    tmp = Path(args.out) / f"epochs_info.json.{os.getpid()}.part"
+    tmp.write_text(json.dumps(info, indent=1))
+    tmp.replace(Path(args.out) / "epochs_info.json")
     print(f"Done: {n} recording(s) -> {args.out}", file=sys.stderr)
 
 
