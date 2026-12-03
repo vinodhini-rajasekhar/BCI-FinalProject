@@ -8,6 +8,9 @@ as NumPy arrays of shape **trials × channels × time**, with one label table pe
 | `words` | word onsets | semantic decoding | `word`, `word_lower` |
 | `phonemes` | phoneme onsets | phoneme decoding | `phoneme` (39 classes), `phoneme_id` (0–38), `voiced` (0/1), `manner` |
 
+For a one-page summary for the team (where the data is, how to download and load it, the decoding
+check, open decisions), open [`handoff.html`](handoff.html) in a browser.
+
 ## Pipeline
 
 This follows the "Minimal preprocessing" section of the MEG-MASC paper (Gwilliams et al., 2023) and
