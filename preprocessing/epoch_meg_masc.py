@@ -170,8 +170,15 @@ def process_recording(raw, meta, rec_name, ids, out_dir, args):
         epochs = make_epochs(raw, labels, args)
         X = (epochs.get_data(copy=False) * UNIT_SCALE).astype(args.dtype)
         kept = epochs.metadata.reset_index(drop=True)
-        np.save(out_dir / f"{rec_name}_{kind}_X.npy", X)
-        kept.to_csv(out_dir / f"{rec_name}_{kind}_labels.tsv", sep="\t", index=False)
+        x_path = out_dir / f"{rec_name}_{kind}_X.npy"
+        x_tmp = out_dir / f"{rec_name}_{kind}_X.npy.{os.getpid()}.part"
+        with x_tmp.open("wb") as f:
+            np.save(f, X)
+        x_tmp.replace(x_path)
+        labels_path = out_dir / f"{rec_name}_{kind}_labels.tsv"
+        labels_tmp = out_dir / f"{rec_name}_{kind}_labels.tsv.{os.getpid()}.part"
+        kept.to_csv(labels_tmp, sep="\t", index=False)
+        labels_tmp.replace(labels_path)
         print(f"  {kind:<9} X {X.shape} ({X.nbytes / 1e6:.0f} MB), "
               f"{len(labels) - len(kept)} trials dropped at recording edges", file=sys.stderr)
         info = dict(times=epochs.times.round(6).tolist(), ch_names=epochs.ch_names,
@@ -195,9 +202,7 @@ def iter_bids(args):
                 if not events_tsv.exists():
                     continue
                 rec = f"sub-{sub}_ses-{ses}_task-{task}"
-                if args.skip_existing and all(
-                        (Path(args.out) / f"sub-{sub}" / f"{rec}_{k}_X.npy").exists()
-                        for k in args.kinds):
+                if args.skip_existing and recording_outputs_complete(args.out, sub, rec, args.kinds):
                     print(f"{rec}: already done, skipping", file=sys.stderr)
                     args.n_skipped += 1
                     continue
@@ -221,6 +226,41 @@ def iter_sample(sample_dir):
     meta = parse_events(fif.with_name(f"{rec}_events.tsv"))
     ids = dict(subject="01", session="0", task="0")
     yield raw, meta, rec, ids
+
+
+# --------------------------------------------------------------------------- output checks
+def epoch_pair_complete(out_dir, rec_name, kind):
+    """True when one saved X/labels pair is present and internally consistent."""
+    x_path = out_dir / f"{rec_name}_{kind}_X.npy"
+    labels_path = out_dir / f"{rec_name}_{kind}_labels.tsv"
+    if not x_path.exists() or not labels_path.exists():
+        return False
+    try:
+        X = np.load(x_path, mmap_mode="r")
+        n_trials = X.shape[0]
+    except Exception as exc:
+        print(f"{rec_name} {kind}: cannot read saved X ({exc}), reprocessing", file=sys.stderr)
+        return False
+    try:
+        with labels_path.open() as f:
+            n_labels = max(sum(1 for _ in f) - 1, 0)
+    except OSError as exc:
+        print(f"{rec_name} {kind}: cannot read saved labels ({exc}), reprocessing", file=sys.stderr)
+        return False
+    if n_trials != n_labels:
+        print(f"{rec_name} {kind}: saved X has {n_trials} trials but labels have "
+              f"{n_labels} rows, reprocessing", file=sys.stderr)
+        return False
+    return True
+
+
+def recording_outputs_complete(out, sub, rec_name, kinds):
+    """True when a recording and the shared metadata file are safe to skip."""
+    out = Path(out)
+    if not (out / "epochs_info.json").exists():
+        return False
+    rec_dir = out / f"sub-{sub}"
+    return all(epoch_pair_complete(rec_dir, rec_name, kind) for kind in kinds)
 
 
 # ---------------------------------------------------------------------------- load
