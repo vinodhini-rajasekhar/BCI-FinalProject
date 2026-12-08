@@ -237,4 +237,4 @@ processing.* Scientific Data 10, 862. [doi:10.1038/s41597-023-02752-5](https://d
 ## AI use
 
 The decoding script (`decode_subjects.py`, `slurm_decode.sh`) and this README were written with the help of Claude
-(Anthropic), an AI assistant, based on the methods in `playground.ipynb`. Chat history: [LINK TO CHAT HISTORY](LINK_TO_CHAT_HISTORY)
+(Anthropic), an AI assistant, based on the methods in `playground.ipynb`. Chat history: [ai-use-transcript.txt](ai-use-transcript.txt)
