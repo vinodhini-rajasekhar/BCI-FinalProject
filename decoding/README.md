@@ -233,3 +233,8 @@ subject took 1–3.5 hours and peaked at about 70 GB of memory (about 40 GB for 
 The underlying data is MEG-MASC: Gwilliams, L., Flick, G., Marantz, A., Pylkkänen, L., Poeppel, D. & King, J.-R.
 (2023). *Introducing MEG-MASC: a high-quality magneto-encephalography dataset for evaluating natural speech
 processing.* Scientific Data 10, 862. [doi:10.1038/s41597-023-02752-5](https://doi.org/10.1038/s41597-023-02752-5)
+
+## AI use
+
+The decoding script (`decode_subjects.py`, `slurm_decode.sh`) and this README were written with the help of Claude
+(Anthropic), an AI assistant, based on the methods in `playground.ipynb`. Chat history: [LINK TO CHAT HISTORY](LINK_TO_CHAT_HISTORY)
