@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Perceptual vs. Semantic Speech Decoding from Noninvasive MEG</title>
+<style>
+@page { size: Letter; margin: 0.8in 0.85in; }
+body { font: 10.5pt/1.45 "DejaVu Serif", Georgia, serif; color: #111; }
+h1 { font: 700 19pt/1.2 "DejaVu Sans", Arial, sans-serif; margin: 0 0 4px; }
+h2 { font: 700 13pt/1.3 "DejaVu Sans", Arial, sans-serif; margin: 20px 0 6px; border-bottom: 1px solid #ccc; padding-bottom: 3px; }
+h3 { font: 700 11pt/1.3 "DejaVu Sans", Arial, sans-serif; margin: 14px 0 4px; }
+.authors { font: 11pt "DejaVu Sans", Arial, sans-serif; color: #333; }
+.meta { font: 9.5pt "DejaVu Sans", Arial, sans-serif; color: #666; margin-bottom: 14px; }
+.abstract { background: #f4f6f8; border-left: 3px solid #1f77b4; padding: 8px 12px; margin: 10px 0 6px; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0; font: 9.5pt "DejaVu Sans", Arial, sans-serif; page-break-inside: avoid; }
+th, td { border-bottom: 1px solid #ddd; padding: 4px 6px; text-align: left; }
+th { background: #f0f2f5; }
+td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+figure { margin: 10px 0; text-align: center; page-break-inside: avoid; }
+figure img { max-width: 100%; }
+figcaption { font: 9pt "DejaVu Sans", Arial, sans-serif; color: #444; text-align: left; margin-top: 4px; }
+code, pre { font: 8.8pt "DejaVu Sans Mono", monospace; }
+pre { background: #f6f8fa; border: 1px solid #e1e4e8; padding: 8px; white-space: pre-wrap; page-break-inside: avoid; }
+ol, ul { padding-left: 20px; margin: 4px 0; }
+li { margin: 2px 0; }
+.pb { page-break-before: always; }
+</style>
+</head>
+<body>
+
+<h1>Perceptual vs. Semantic Speech Decoding from Noninvasive MEG</h1>
+<div class="authors">Vinodhini Rajasekhar, Neel Nair, Areti Majumdar</div>
+<div class="meta">ECE590 Final Project · December 2026 · Code: github.com/vinodhini-rajasekhar/BCI-FinalProject</div>
+
+<div class="abstract">
+<b>Summary.</b> We decoded two levels of heard speech, phonemes and word meaning, from noninvasive
+magnetoencephalography (MEG) recorded while participants listened to natural stories (MEG-MASC, 208-channel
+KIT MEG). A ridge regression from sensors to GloVe word embeddings retrieves the heard word among 250
+candidates with a top-10 balanced accuracy of <b>7.0%</b> (chance 4%, permutation p = 0.001) when predictions
+are averaged across the 22 recordings of each word, and 4.6% from a single trial. Shrinkage LDA decodes
+<b>phoneme identity</b> (39 classes) at 3.4% single-trial and <b>5.1%</b> averaged (chance 2.6%) and
+<b>voicing</b> at ROC AUC 0.57 single-trial and <b>0.69</b> averaged; both are significant in 5 of 5 subjects.
+Phoneme information peaks 0.2–0.3 s after onset and fades by 0.5 s, while word meaning stays decodable to
+1 s. All results are shown in an interactive dashboard that replays a story word by word with the decoded
+word, its phonemes, and the MEG signals behind them.
+</div>
+
+<h2>1. Motivation and question</h2>
+<p>Speech BCIs that restore communication after stroke or ALS work best with invasive electrodes (ECoG).
+Noninvasive recordings are safer and more accessible but noisier. Our question was which level of speech
+representation is more reliably decodable from noninvasive signals: fast, low-level <i>phonemes</i>, or
+slower, distributed <i>word meaning</i>. The answer suggests whether future noninvasive BCIs should
+reconstruct words sound by sound or decode meaning directly.</p>
+
+<h2>2. Data</h2>
+<p>We used MEG-MASC (Gwilliams et al., 2023; CC0, BIDS format): 27 native English speakers listening to four
+naturalistic stories (lw1, cable_spool_fort, easy_money, the_black_willow) in two sessions of about one hour,
+recorded with a 208-channel KIT MEG system at 1 kHz. Word and phoneme onsets are time-aligned in the event
+files, so labels need no manual annotation. Every participant heard the same stories, and most heard them
+twice, which lets us average predictions over repeated hearings.</p>
+<table>
+<tr><th>Analysis</th><th>Subjects</th><th class="n">Epochs</th><th>Labels</th></tr>
+<tr><td>Word meaning</td><td>01–12 (03 and 12: one session)</td><td class="n">188,320</td><td>word → 100-d GloVe vector; 250 most frequent words for retrieval</td></tr>
+<tr><td>Phonemes</td><td>01, 03, 04, 05, 06</td><td class="n">276,849</td><td>39 ARPAbet phonemes, voicing (binary), manner (6 classes)</td></tr>
+</table>
+<p>Phoneme epochs are about 4 GB per session, so the phoneme analysis used five subjects to fit the compute
+budget; the word analysis used twelve.</p>
+
+<h2>3. Preprocessing</h2>
+<p>Implemented in <code>preprocessing/epoch_meg_masc.py</code>, following the minimal pipeline of the MEG-MASC paper
+and its reference code:</p>
+<ol>
+<li>Keep the 208 MEG channels; drop reference, misc and stimulus channels.</li>
+<li>Band-pass filter the continuous recording at 0.5–30 Hz.</li>
+<li>Epoch from −0.5 to 1.0 s around each word or phoneme onset; decimate 10× to 100 Hz; baseline −0.2–0 s.</li>
+<li>Clip at the 95th percentile of absolute amplitude and re-baseline (twice).</li>
+<li>Save one array (trials × 208 × 151) and one label table per recording; jobs run per subject on the Duke CS SLURM cluster.</li>
+</ol>
+<p>A sanity check (<code>preprocessing/check_decoding.py</code>) repeats the paper's time-resolved LDA decoding of
+voicing and word frequency; decoding rises above chance from about 0.1 s, confirming labels and signals are aligned.
+The epochs were also published as a Hugging Face dataset so all team members load identical data.</p>
+
+<h2>4. Methods</h2>
+<h3>4.1 Cross-validation</h3>
+<p>All models use <b>leave-one-story-out</b> cross-validation within each subject: train on three stories, test on the
+fourth (both sessions), rotate. No test sentence is ever seen in training, and every epoch receives an
+out-of-fold prediction. This is stricter than the 80/10/10 story split in the proposal and uses all data for testing.</p>
+
+<h3>4.2 Word-meaning decoder (<code>decoding/word_decoder.py</code>)</h3>
+<ol>
+<li><b>Features:</b> 208 sensors × 16 bins of 50 ms from 0 to 0.8 s after word onset (3,328 features), standardized on the training folds.</li>
+<li><b>Target:</b> the 100-d GloVe vector of the word (glove-wiki-gigaword-100), z-scored per dimension.</li>
+<li><b>Model:</b> ridge regression (α = 10⁴), one per subject. Predictions are centred within each test story to remove the fold-mean offset.</li>
+<li><b>Retrieval:</b> cosine similarity between the predicted vector and the 250 most frequent words; a trial is correct at top-10 if the heard word is among the 10 most similar.</li>
+<li><b>Metric:</b> top-10 accuracy <i>balanced over word types</i> (mean of per-word accuracies, chance 10/250 = 4%). Unbalanced accuracy is dominated by frequent function words: always guessing the 10 most frequent words scores 34% unbalanced but exactly 4% balanced.</li>
+<li><b>Averaging:</b> predictions of the same word token (same story, sentence and position) are averaged across sessions and subjects, up to 22 recordings.</li>
+<li><b>Statistics:</b> 1,000 label permutations of the averaged predictions.</li>
+</ol>
+
+<h3>4.3 Phoneme decoder (<code>decoding/phoneme_decoder.py</code>)</h3>
+<ol>
+<li><b>Features:</b> 208 sensors × 10 bins of 50 ms from 0 to 0.5 s after phoneme onset (2,080 features). Each recording is read memory-mapped and binned immediately, so the 4 GB files never sit in memory.</li>
+<li><b>Model:</b> linear discriminant analysis with automatic (Ledoit–Wolf) shrinkage and equal class priors, which handles the 39 imbalanced classes and the strongly correlated sensors.</li>
+<li><b>Targets:</b> phoneme identity (39 classes, chance 2.6%), voicing (binary, chance 50%), manner of articulation (6 classes, chance 16.7%).</li>
+<li><b>Metrics:</b> balanced accuracy and ROC AUC for voicing; 200 label permutations per subject.</li>
+<li><b>Averaging:</b> log-probabilities of the same phoneme token (same story, sentence, word and position in the word) are averaged across sessions and subjects.</li>
+</ol>
+
+<h3>4.4 Time-resolved decoding</h3>
+<p>To see <i>when</i> each representation is available, the same models were refit on one 50 ms bin at a time
+(sensors only), from −0.2 to 1.0 s for words and −0.2 to 0.6 s for phonemes.</p>
+
+
+<h2>5. Results</h2>
+<h3>5.1 Summary</h3>
+<table>
+<tr><th>Task</th><th>Metric</th><th class="n">Chance</th><th class="n">Single trial</th><th class="n">Averaged recordings</th><th>Significance</th></tr>
+<tr><td>Word meaning (250 words)</td><td>top-10 balanced acc.</td><td class="n">4.0%</td><td class="n">4.6%</td><td class="n"><b>7.0%</b></td><td>p = 0.001 (permutation)</td></tr>
+<tr><td>Phoneme identity (39)</td><td>balanced acc.</td><td class="n">2.6%</td><td class="n">3.4%</td><td class="n"><b>5.1%</b></td><td>5/5 subjects p &lt; 0.05</td></tr>
+<tr><td>Voicing</td><td>ROC AUC</td><td class="n">0.50</td><td class="n">0.57</td><td class="n"><b>0.69</b></td><td>5/5 subjects p &lt; 0.05</td></tr>
+<tr><td>Voicing</td><td>balanced acc.</td><td class="n">50%</td><td class="n">55.0%</td><td class="n">63.2%</td><td></td></tr>
+<tr><td>Manner (6)</td><td>balanced acc.</td><td class="n">16.7%</td><td class="n">19.5%</td><td class="n">–</td><td></td></tr>
+</table>
+<p>Against the proposal's success criteria: phoneme identity and voicing are above chance in 100% of tested
+subjects (target ≥ 80%); the ridge semantic decoder reaches 7.0% top-10 (target ≥ 5%, the linear baseline of
+d'Ascoli et al., 2024). The deep-model criteria were not tested (Section 7).</p>
+
+<h3>5.2 Per-subject phoneme decoding</h3>
+<table>
+<tr><th>Subject</th><th class="n">Phonemes</th><th class="n">Identity bal. acc.</th><th class="n">Voicing AUC</th><th class="n">Manner bal. acc.</th><th class="n">p (identity, voicing)</th></tr>
+<tr><td>01</td><td class="n">61,522</td><td class="n">3.68%</td><td class="n">0.579</td><td class="n">20.4%</td><td class="n">0.005, 0.005</td></tr>
+<tr><td>03</td><td class="n">30,761</td><td class="n">3.02%</td><td class="n">0.535</td><td class="n">18.4%</td><td class="n">0.005, 0.005</td></tr>
+<tr><td>04</td><td class="n">61,522</td><td class="n">3.45%</td><td class="n">0.570</td><td class="n">19.4%</td><td class="n">0.005, 0.005</td></tr>
+<tr><td>05</td><td class="n">61,522</td><td class="n">3.60%</td><td class="n">0.608</td><td class="n">20.5%</td><td class="n">0.005, 0.005</td></tr>
+<tr><td>06</td><td class="n">61,522</td><td class="n">3.12%</td><td class="n">0.551</td><td class="n">18.7%</td><td class="n">0.005, 0.005</td></tr>
+</table>
+<p>p = 0.005 is the smallest value 200 permutations can give.</p>
+<figure><img src="figures/phoneme_subjects.png" style="width:85%"><figcaption>Figure 1. Single-trial phoneme decoding per subject. Dotted line: chance.</figcaption></figure>
+
+<h3>5.3 Averaging repeated hearings</h3>
+<figure><img src="figures/averaging.png" style="width:55%"><figcaption>Figure 2. Word decoding improves as predictions are averaged over more recordings of the same word (random subsets of subjects × sessions). Single trials sit just above chance; averaging 16–22 recordings almost doubles the margin above chance.</figcaption></figure>
+
+<h3>5.4 When is each representation decodable?</h3>
+<figure><img src="figures/time_resolved.png"><figcaption>Figure 3. Time-resolved decoding. All three are at chance before onset, as expected. Word meaning peaks at 0.28 s and remains above chance to 1 s. Voicing peaks at 0.23 s and phoneme identity at 0.28 s, and both return near chance by 0.4–0.5 s.</figcaption></figure>
+<figure><img src="figures/timing_compare.png" style="width:65%"><figcaption>Figure 4. The three curves scaled to their own peak. Phoneme information is brief, consistent with fast auditory processing of sounds that last about 80 ms; word meaning builds at a similar latency but is sustained, consistent with slower, distributed semantic processing.</figcaption></figure>
+
+<h3>5.5 Phoneme confusions</h3>
+<figure><img src="figures/phoneme_confusion.png" style="width:62%"><figcaption>Figure 5. Confusion matrix of phoneme identity after averaging recordings (rows normalized). Predictions concentrate on a few columns, mostly frequent phonemes, which is why balanced accuracy is the fair metric.</figcaption></figure>
+
+
+<h2>6. Interactive dashboard</h2>
+<p>The dashboard (<code>dashboard/app.py</code>, Plotly Dash) replays story lw1 word by word. For each word it shows:</p>
+<ul>
+<li>the heard word and the word decoded from brain activity, with the top-10 candidates and their similarities;</li>
+<li>the word's phonemes: heard, decoded, and the predicted probability that each is voiced;</li>
+<li>MEG traces of the 14 most responsive sensors around the word (average over listeners, plus one single listener to show the noise level), a sensor map at a time chosen with a cursor, and global field power;</li>
+<li>the time-resolved and averaging curves, the phoneme confusion matrix, and a running transcript of heard vs. decoded words.</li>
+</ul>
+<p>A play button steps through the story; arrow keys and a slider move between words. Because predictions are
+precomputed, each update is well under the 200 ms target. <code>dashboard/export_static.py</code> writes the same
+dashboard as one self-contained HTML file for sharing without a server.</p>
+<figure><img src="figures/dashboard.png" style="width:78%"><figcaption>Figure 6. The dashboard on the word “from”, decoded exactly (top-1) after averaging 22 recordings.</figcaption></figure>
+
+<h2>7. Limitations and future work</h2>
+<ul>
+<li><b>Single-trial accuracy is low.</b> Natural listening gives weak, overlapping responses to each word and phoneme. Clear decoding needs averaging over listeners, which a real-time BCI for one user cannot do; it would instead need more data per user or stronger models.</li>
+<li><b>Deep models not yet run.</b> The proposal's EEGNet and contrastive CNN–transformer (d'Ascoli et al., 2024) are the natural next step; the contrastive model trained across subjects with a subject layer is expected to beat ridge.</li>
+<li><b>Foundation models.</b> Meta's Universal Brain Model (2026) accepts MEG directly and is a promising frozen feature extractor. MEG-MASC is part of its pretraining set, so a fair test must use stories it held out.</li>
+<li><b>Coverage.</b> Phonemes used 5 subjects and words 12, out of 27; leave-one-subject-out generalization was not tested.</li>
+<li><b>Preprocessing.</b> As in the MEG-MASC paper, no ICA or bad-channel interpolation was applied.</li>
+</ul>
+
+<h2>8. Conclusion</h2>
+<p>Both phonemes and word meaning can be decoded from noninvasive MEG during natural listening, significantly
+above chance and in every tested subject. Phoneme information is available briefly after each sound; word
+meaning is available for longer. Averaging repeated hearings is the strongest lever on accuracy, which points to
+signal-to-noise ratio as the main obstacle for noninvasive speech BCIs.</p>
+
+<h2>9. Reproducing the results</h2>
+<pre>pip install -r requirements.txt
+# word and phoneme epochs (team dataset on Hugging Face, or preprocessing/epoch_meg_masc.py)
+hf download neelnair6/meg-masc-epochs --repo-type dataset --local-dir epochs \
+   --include "epochs_info.json" "sub-0[1-9]/*" "sub-1[0-2]/*"
+hf download fse/glove-wiki-gigaword-100 --local-dir glove
+python decoding/word_decoder.py --epochs-dir epochs --glove glove/glove-wiki-gigaword-100.model \
+   --subjects 01 02 03 04 05 06 07 08 09 10 11 12 --out results/words
+python decoding/phoneme_decoder.py --epochs-dir epochs --subjects 01 03 04 05 06 \
+   --cache-dir cache/phonemes --out results/phonemes
+cd dataset &amp;&amp; unzip -o MEG-MASC_sample.zip &amp;&amp; cd ..
+python dashboard/build_bundle.py --epochs-dir epochs --results results/words \
+   --phoneme-results results/phonemes --task 0 \
+   --sample-fif dataset/MEG-MASC_sample/sub-01_ses-0_task-0_crop-22s-42s_meg.fif
+python dashboard/app.py --bundle results/words/dashboard     # http://127.0.0.1:8050</pre>
+<table>
+<tr><th>Path</th><th>Contents</th></tr>
+<tr><td><code>dataset/</code></td><td>OSF download script, 20 s sample recording</td></tr>
+<tr><td><code>preprocessing/</code></td><td>epoching, SLURM scripts, decoding sanity check</td></tr>
+<tr><td><code>decoding/</code></td><td>word-meaning and phoneme decoders</td></tr>
+<tr><td><code>dashboard/</code></td><td>Dash app, bundle builder, static HTML export</td></tr>
+<tr><td><code>results/</code></td><td>metrics and predictions from the runs in this report</td></tr>
+<tr><td><code>report/</code></td><td>this report and its figures</td></tr>
+</table>
+
+<h2>References</h2>
+<ul style="font-size:9.5pt">
+<li>Gwilliams, L., Flick, G., Marantz, A., Pylkkänen, L., Poeppel, D., &amp; King, J.-R. (2023). Introducing MEG-MASC: a high-quality magneto-encephalography dataset for evaluating natural speech processing. <i>Scientific Data</i>, 10, 862.</li>
+<li>d'Ascoli, S., Bel, C., Rapin, J., et al. (2024). Decoding individual words from non-invasive brain recordings across 723 participants. arXiv:2412.17829.</li>
+<li>Défossez, A., Caucheteux, C., Rapin, J., Kabeli, O., &amp; King, J.-R. (2023). Decoding speech perception from non-invasive brain recordings. <i>Nature Machine Intelligence</i>, 5, 1097–1107.</li>
+<li>Pennington, J., Socher, R., &amp; Manning, C. (2014). GloVe: Global vectors for word representation. <i>EMNLP</i>.</li>
+<li>Banville, H., d'Ascoli, S., et al. (2026). Universal Brain Model: a unified architecture to scale with human brain activity.</li>
+<li>Gramfort, A., et al. (2013). MEG and EEG data analysis with MNE-Python. <i>Frontiers in Neuroscience</i>, 7, 267.</li>
+</ul>
+</body>
+</html>

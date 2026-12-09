@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MEG Speech Decoder</title>
+<style>
+/* VOICE: a lab acquisition monitor, calm and exact
+   IDEA: an MEG console replaying a recording, cursor sweeping the epoch
+   PICTURE: stacked sensor traces beside the big decoded word
+   COLOUR and TYPE: near-black console, cyan signal, green hit, amber cursor; Inter
+   LAYOUT: tiles, transport bar, traces + word card, then maps and curves */
+:root{color-scheme:dark;--bg:#0b0d12;--panel:#12151d;--line:#222734;--ink:#e6e8ee;--mut:#8a90a0;--cy:#4cc9f0;--gr:#3ddc97;--am:#f7b801;--off:#6b7080}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,"Segoe UI",system-ui,sans-serif;overflow-x:clip}
+.page{max-width:1440px;margin:0 auto;padding:18px max(2vw,12px) 40px}
+header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:6px 20px;margin-bottom:14px}
+h1{font-size:22px;margin:0;font-weight:650}h1 .dot{color:var(--gr);animation:p 1.6s infinite}@keyframes p{50%{opacity:.3}}
+@media (prefers-reduced-motion:reduce){h1 .dot{animation:none}}
+.sub{color:var(--mut);font-size:13px}
+.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:12px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.lab{color:var(--mut);font-size:13px}.val{font-size:clamp(22px,2.4vw,28px);font-weight:650;margin:2px 0}.small{color:var(--mut);font-size:13px}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:12px}
+button{background:#1b1f2a;color:var(--ink);border:1px solid #2c3242;border-radius:8px;min-height:40px;padding:0 14px;font:inherit;cursor:pointer}
+button.pri{background:var(--cy);border-color:var(--cy);color:#0b0d12;font-weight:650;min-width:96px}
+button:focus-visible,input:focus-visible{outline:2px solid var(--am);outline-offset:2px}
+.rng{display:flex;align-items:center;gap:8px;color:var(--mut);font-size:13px}.rng.grow{flex:1 1 260px}.rng input{flex:1;accent-color:var(--cy)}
+label.chk{color:var(--mut);font-size:13px;display:flex;gap:6px;align-items:center;white-space:nowrap}label.chk input{accent-color:var(--cy);width:16px;height:16px}
+.grid{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:12px}
+.full{grid-column:1/-1}
+.fig{height:420px}.fig.s{height:260px}
+.kick{color:var(--mut);font-size:13px;letter-spacing:.3px}
+.big{font-size:clamp(28px,3.4vw,40px);font-weight:700;line-height:1.1;margin:2px 0 8px;overflow-wrap:anywhere}
+.badge{display:inline-block;border:1px solid #2c3242;background:#1b1f2a;border-radius:999px;padding:2px 10px;font-size:13px;color:var(--mut);margin-bottom:10px}
+.rows{display:grid;gap:5px}.row{display:grid;grid-template-columns:7.5em minmax(0,1fr) 3.2em;gap:8px;align-items:center;font-size:13px}
+.row .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.row .tr{background:#1b1f2a;border-radius:4px;height:14px}.row .fl{height:100%;border-radius:4px;background:var(--cy)}
+.row.hit .fl{background:var(--gr)}.row.hit .nm{color:var(--gr);font-weight:650}.row .v{text-align:right;color:var(--mut);font-variant-numeric:tabular-nums}
+.tx{display:flex;flex-wrap:wrap;gap:6px 8px;padding-top:8px}
+.tk{display:flex;flex-direction:column;align-items:center;padding:3px 7px;border-radius:6px;cursor:pointer;border:1px solid transparent}
+.tk.cur{background:#1b2533;border-color:var(--cy)}.tk b{font-weight:500;font-size:14px}.tk i{font-style:normal;font-size:12px}
+.phon{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px}.ph{background:#1b1f2a;border:1px solid #2c3242;border-radius:8px;padding:4px 8px;display:flex;flex-direction:column;align-items:center;min-width:44px;font-size:13px}
+.ph b{font-weight:650}.pv{width:100%;height:4px;background:#2c3242;border-radius:2px;margin-top:3px;overflow:hidden}.pv i{display:block;height:100%}
+.note{color:var(--mut);font-size:13px;margin-top:14px}
+@media(max-width:900px){.grid{grid-template-columns:minmax(0,1fr)}.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.fig{height:340px}}
+</style>
+</head>
+<body>
+<div class="page">
+<header><h1><span class="dot">●</span> MEG Speech Decoder</h1><div class="sub" id="hsub">Loading…</div></header>
+<section class="tiles" id="tiles"></section>
+<div class="card bar">
+  <button id="prev" aria-label="Previous word">◀︎</button><button id="play" class="pri">▶︎ Play</button><button id="next" aria-label="Next word">▶︎</button>
+  <div class="rng grow"><span>word</span><input id="idx" type="range" min="0" value="0" aria-label="Word"></div>
+  <div class="rng"><span>cursor</span><input id="tc" type="range" min="0" max="20" value="10" aria-label="Time cursor"><span id="tcv">+0.30 s</span></div>
+  <label class="chk"><input id="vo" type="checkbox" checked> in-vocabulary only</label>
+</div>
+<main class="grid">
+  <div class="card"><div class="kick">MEG around the word: cyan is the average over all listeners, grey is one listener</div><div id="tr" class="fig"></div></div>
+  <div class="card"><div class="kick">Heard word</div><div class="big" id="tw"></div>
+    <div class="kick">Decoded from brain activity</div><div class="big" id="pw"></div>
+    <div class="badge" id="bd"></div><div class="kick" id="phk">Phonemes: heard (top), decoded (middle), P(voiced) bar</div><div class="phon" id="phon"></div><div class="kick" style="margin-bottom:6px">Top-10 decoded words (cosine similarity)</div><div class="rows" id="tk"></div></div>
+  <div class="card"><div class="kick" id="topoLab">Sensor map</div><div id="topo" class="fig s"></div></div>
+  <div class="card"><div class="kick">Global field power (all 208 sensors)</div><div id="gfp" class="fig s"></div></div>
+  <div class="card"><div class="kick">When is word meaning decodable? Correlation of decoded and true embeddings</div><div id="tcurve" class="fig s"></div></div>
+  <div class="card"><div class="kick">Averaging more listeners improves decoding</div><div id="acurve" class="fig s"></div></div>
+  <div class="card" id="tmc"><div class="kick">Phoneme information is brief; word meaning lasts longer (each curve scaled to its peak above chance)</div><div id="timing" class="fig s"></div></div>
+  <div class="card" id="cmc"><div class="kick">Phoneme confusion matrix, averaged recordings (row = heard, column = decoded, %)</div><div id="conf" class="fig" style="height:380px"></div></div>
+  <div class="card full"><div class="kick">Transcript: heard word, and the decoded top-1 under it (green exact, amber in top 10, grey miss)</div><div class="tx" id="tx"></div></div>
+</main>
+<p class="note">Data: MEG-MASC (Gwilliams et al. 2023), word epochs 0.5–30 Hz. Model: ridge regression from 208 sensors × 16 bins (0–0.8 s) to 100-d GloVe vectors, one model per listener, leave-one-story-out; predictions averaged over every recording of the same word. Accuracy is top-10 among the 250 most frequent words, balanced over word types. Phonemes: shrinkage LDA on 208 sensors × 10 bins (0–0.5 s), 5 listeners, leave-one-story-out, probabilities averaged over recordings; balanced accuracy over 39 phonemes.</p>
+</div>
+<script id="data" type="application/json">__DATA__</script>
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+<script>
+{
+const D=JSON.parse(document.getElementById('data').textContent);
+const $=id=>document.getElementById(id);
+const C={bg:'#12151d',line:'#222734',ink:'#e6e8ee',mut:'#8a90a0',cy:'#4cc9f0',gr:'#3ddc97',am:'#f7b801',off:'#6b7080'};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const dq=(b,s)=>{const r=atob(b),o=new Float32Array(r.length);for(let i=0;i<r.length;i++){let v=r.charCodeAt(i);if(v>127)v-=256;o[i]=v/127*s}return o};
+const PM=D.ph_metrics;const T=D.times,TT=D.topo_times,M=D.metrics,W=D.words,N=W.length,NT=T.length,NC=D.ch.length;
+const L=(extra)=>Object.assign({paper_bgcolor:C.bg,plot_bgcolor:C.bg,font:{color:C.ink,size:12,family:'Inter,system-ui,sans-serif'},margin:{l:56,r:14,t:8,b:40},showlegend:false,
+  xaxis:{gridcolor:C.line,zerolinecolor:C.line},yaxis:{gridcolor:C.line,zerolinecolor:C.line}},extra);
+const CFG={displayModeBar:false,responsive:true};
+const pct=v=>(v*100).toFixed(1)+'%';
+$('hsub').textContent=`MEG-MASC · story “${D.story}” · ${D.n_subjects} listeners · 208-channel KIT MEG · first ${N} words`;
+$('tiles').innerHTML=[
+ ['Top-10 accuracy, averaged listeners',pct(M.group_top10_balanced),`chance ${(M.chance_top10*100).toFixed(0)}% · p = ${M.group_top10_balanced_p.toFixed(3)}`,C.gr],
+ ['Top-10 accuracy, single trial',pct(M.single_trial_top10_balanced),'one listener, one hearing',C.ink],
+ ['Vocabulary',M.vocab_size+' words','most frequent words, balanced over types',C.ink],
+ ['Model','Ridge → GloVe','0–0.8 s, 50 ms bins, leave-one-story-out',C.ink]
+].concat(PM?[
+ ['Phoneme identity, averaged listeners',pct(PM.group_id_bacc),`39 classes · chance ${(PM.chance_id*100).toFixed(1)}% · single trial ${pct(PM.mean_id_bacc)}`,C.gr],
+ ['Voicing, averaged listeners','AUC '+PM.group_voicing_auc.toFixed(2),`balanced acc. ${(PM.group_voicing_bacc*100).toFixed(0)}% · chance 50%`,C.gr],
+ ['Manner of articulation',pct(PM.mean_manner_bacc),`single trial · chance ${(100/PM.manners.length).toFixed(1)}%`,C.ink],
+ ['Significant subjects',`${PM.subjects_sig_id}/${PM.subjects.length} identity`,`${PM.subjects_sig_voicing}/${PM.subjects.length} voicing · permutation p < 0.05`,C.ink]
+]:[]).map(([a,b,c,col])=>`<div class="card"><div class="lab">${a}</div><div class="val" style="color:${col}">${b}</div><div class="small">${c}</div></div>`).join('');
+// static curves
+Plotly.newPlot('tcurve',[{x:M.time_curve.times,y:M.time_curve.r,mode:'lines+markers',line:{color:C.cy,width:2},marker:{size:4}}],
+ L({xaxis:{title:'time from word onset (s)',gridcolor:C.line},yaxis:{title:'r',gridcolor:C.line,zerolinecolor:C.mut},shapes:[{type:'line',x0:0,x1:0,yref:'paper',y0:0,y1:1,line:{color:C.gr,dash:'dot',width:1}}]}),CFG);
+const ac=M.averaging_curve;
+Plotly.newPlot('acurve',[{x:ac.map(d=>d.n_recordings),y:ac.map(d=>d.top10_balanced*100),mode:'lines+markers',line:{color:C.gr,width:2}}],
+ L({xaxis:{title:'recordings averaged per word',type:'log',gridcolor:C.line},yaxis:{title:'top-10 accuracy (%)',gridcolor:C.line},
+   shapes:[{type:'line',xref:'paper',x0:0,x1:1,y0:M.chance_top10*100,y1:M.chance_top10*100,line:{color:C.off,dash:'dot'}}],
+   annotations:[{xref:'paper',x:1,y:M.chance_top10*100,text:'chance',showarrow:false,yanchor:'bottom',xanchor:'right',font:{color:C.mut}}]}),CFG);
+// topomap grid with inverse-distance weights (precomputed once)
+const xy=D.xy,G=48,xs=xy.map(p=>p[0]),ys=xy.map(p=>p[1]);
+const x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
+const gx=[...Array(G)].map((_,i)=>x0+(x1-x0)*i/(G-1)),gy=[...Array(G)].map((_,i)=>y0+(y1-y0)*i/(G-1));
+const cx=(x0+x1)/2,cy=(y0+y1)/2,rx=(x1-x0)/2*1.02,ry=(y1-y0)/2*1.02;
+const IDW=[];for(let j=0;j<G;j++)for(let i=0;i<G;i++){const X=gx[i],Y=gy[j];
+ if(((X-cx)/rx)**2+((Y-cy)/ry)**2>1){IDW.push(null);continue}
+ const w=xy.map(p=>1/(((p[0]-X)**2+(p[1]-Y)**2)+1e-5)**1.5),s=w.reduce((a,b)=>a+b,0);IDW.push(w.map(v=>v/s))}
+if(PM){const sc=a=>{const m=Math.max(...a);return a.map(v=>v/m)};const tc=M.time_curve,pt=PM.time_curve;
+ Plotly.newPlot('timing',[{x:tc.times,y:sc(tc.r),name:'word meaning',line:{color:C.cy,width:2}},
+  {x:pt.times,y:sc(pt.voicing_auc.map(v=>v-0.5)),name:'phoneme voicing',line:{color:C.am,width:2}},
+  {x:pt.times,y:sc(pt.id_bacc.map(v=>v-PM.chance_id)),name:'phoneme identity',line:{color:C.gr,width:2}}],
+  L({showlegend:true,legend:{orientation:'h',y:1.15,x:0,font:{size:11}},margin:{l:56,r:14,t:24,b:40},xaxis:{title:'time from onset (s)',gridcolor:C.line},yaxis:{title:'scaled',gridcolor:C.line,zerolinecolor:C.mut}}),CFG);
+ const cm=PM.group_confusion.map(r=>r.map(v=>v*100)),flat=cm.flat().sort((a,b)=>a-b);
+ Plotly.newPlot('conf',[{type:'heatmap',z:cm,x:PM.phonemes,y:PM.phonemes,colorscale:'Viridis',zmin:0,zmax:flat[Math.floor(flat.length*0.995)],colorbar:{thickness:8},hovertemplate:'heard %{y}, decoded %{x}: %{z:.1f}%<extra></extra>'}],
+  L({margin:{l:40,r:10,t:6,b:40},xaxis:{tickfont:{size:9},title:'decoded'},yaxis:{tickfont:{size:9},autorange:'reversed',title:'heard'}}),CFG);
+}else{$('tmc').remove();$('cmc').remove();$('phk').remove()}
+let idx=0,tci=10,timer=null;const cache=new Map();
+const get=i=>{if(!cache.has(i)){const w=W[i];cache.set(i,{ev:dq(w.ev,w.evs),sg:dq(w.sg,w.sgs),tp:dq(w.tp,w.tps),gfp:dq(w.gfp,w.gfps)})}return cache.get(i)};
+let scale=0;for(let i=0;i<Math.min(N,60);i++){const e=get(i).ev;for(const v of e)scale=Math.max(scale,Math.abs(v))}scale*=0.6;
+const rankCol=r=>r===0?C.gr:(r>=0&&r<10?C.am:C.off);
+function draw(){
+ const w=W[idx],d=get(idx),tc=TT[tci];
+ $('tcv').textContent=(tc>=0?'+':'')+tc.toFixed(2)+' s';$('idx').value=idx;
+ const tr=[];for(let k=0;k<NC;k++){const off=-k*2*scale,sl=a=>Array.from(a.subarray(k*NT,(k+1)*NT));
+  tr.push({x:T,y:sl(d.sg).map(v=>v*0.35+off),line:{color:'#39404f',width:1},hoverinfo:'skip'});
+  tr.push({x:T,y:sl(d.ev).map(v=>v+off),line:{color:C.cy,width:1.6},name:D.ch[k],hovertemplate:D.ch[k]+' %{x:.2f} s<extra></extra>'})}
+ const vl=(x,c,dash)=>({type:'line',x0:x,x1:x,yref:'paper',y0:0,y1:1,line:{color:c,width:1,dash}});
+ Plotly.react('tr',tr,L({margin:{l:70,r:12,t:6,b:40},xaxis:{title:'time from word onset (s)',range:[T[0],T[NT-1]],gridcolor:C.line},
+  yaxis:{tickvals:D.ch.map((_,k)=>-k*2*scale),ticktext:D.ch,tickfont:{size:10,color:C.mut},showgrid:false,zeroline:false,range:[-(NC-0.3)*2*scale,1.6*scale]},
+  shapes:[vl(0,C.gr,'dot'),vl(tc,C.am),{type:'rect',x0:0,x1:0.8,yref:'paper',y0:0,y1:1,fillcolor:C.cy,opacity:0.05,line:{width:0}}]}),CFG);
+ const g=Array.from(d.gfp);
+ Plotly.react('gfp',[{x:T,y:g,line:{color:C.am,width:2},fill:'tozeroy',fillcolor:'rgba(247,184,1,0.08)'}],
+  L({xaxis:{title:'s',gridcolor:C.line},yaxis:{title:'fT',gridcolor:C.line},shapes:[vl(0,C.gr,'dot'),vl(tc,C.am)]}),CFG);
+ const v=[];for(let c=0;c<xy.length;c++)v.push(d.tp[c*TT.length+tci]);
+ const lim=Math.max(...Array.from(d.tp).map(Math.abs))*0.9||1;
+ const Z=[];for(let j=0;j<G;j++){const row=[];for(let i=0;i<G;i++){const ww=IDW[j*G+i];row.push(ww?ww.reduce((a,b,c)=>a+b*v[c],0):null)}Z.push(row)}
+ $('topoLab').textContent=`Sensor map at ${(tc>=0?'+':'')+tc.toFixed(2)} s (red out, blue in)`;
+ Plotly.react('topo',[{type:'heatmap',x:gx,y:gy,z:Z,colorscale:'RdBu',zmin:-lim,zmax:lim,colorbar:{thickness:8,len:.8,title:{text:'fT',side:'right'}},hoverinfo:'skip'},
+  {x:xs,y:ys,mode:'markers',marker:{size:3,color:'#0b0d12'},hoverinfo:'skip'}],
+  L({margin:{l:10,r:10,t:6,b:6},xaxis:{visible:false},yaxis:{visible:false,scaleanchor:'x'}}),CFG);
+ $('tw').textContent=w.word;$('pw').textContent=w.top[0];$('pw').style.color=w.rank===0?C.gr:(w.rank>0&&w.rank<10?C.am:C.ink);
+ $('bd').textContent=(w.rank===0?'exact match':w.rank>0?`true word ranked #${w.rank+1} of ${M.vocab_size}`:'word outside the 250-word vocabulary')+` · averaged over ${w.n} recordings`;
+ if(PM)$('phon').innerHTML=(w.ph||[]).map(([h,p,t3,pv,vo])=>`<span class="ph" title="P(voiced) = ${pv.toFixed(2)}"><span>/${esc(h)}/</span><b style="color:${p===h?C.gr:(t3.includes(h)?C.am:C.off)}">${esc(p)}</b><span class="pv"><i style="width:${(pv*100).toFixed(0)}%;background:${(pv>0.5)===!!vo?C.gr:C.off}"></i></span></span>`).join('');
+ const mx=Math.max(...w.sim);
+ $('tk').innerHTML=w.top.map((t,k)=>`<div class="row${t===w.w?' hit':''}"><span class="nm">${k+1}. ${esc(t)}</span><span class="tr"><span class="fl" style="display:block;width:${(w.sim[k]/mx*100).toFixed(1)}%"></span></span><span class="v">${w.sim[k].toFixed(2)}</span></div>`).join('');
+ const lo=Math.max(0,idx-30);
+ $('tx').innerHTML=W.slice(lo,idx+1).map((t,k)=>`<span class="tk${lo+k===idx?' cur':''}" data-i="${lo+k}"><b>${esc(t.word)}</b><i style="color:${rankCol(t.rank)}">${esc(t.top[0])}</i></span>`).join('');
+}
+function step(dir){const vo=$('vo').checked;let j=idx;for(let n=0;n<N;n++){j=(j+dir+N)%N;if(!vo||W[j].rank>=0){idx=j;break}}draw()}
+function play(){if(timer){clearInterval(timer);timer=null;$('play').textContent='▶︎ Play'}else{timer=setInterval(()=>step(1),1400);$('play').textContent='❚❚ Pause'}}
+$('idx').max=N-1;$('idx').addEventListener('input',e=>{idx=+e.target.value;draw()});
+$('tc').addEventListener('input',e=>{tci=+e.target.value;draw()});
+$('prev').addEventListener('click',()=>step(-1));$('next').addEventListener('click',()=>step(1));$('play').addEventListener('click',play);
+$('tx').addEventListener('click',e=>{const t=e.target.closest('.tk');if(t){idx=+t.dataset.i;draw()}});
+document.addEventListener('keydown',e=>{if(e.target.tagName==='INPUT')return;if(e.key==='ArrowRight')step(1);else if(e.key==='ArrowLeft')step(-1);else if(e.key===' '){e.preventDefault();play()}});
+const first=W.findIndex(w=>w.rank===0);idx=first>=0?first:0;draw();
+}
+</script>
+</body>
+</html>
