@@ -2,14 +2,17 @@
 
 Per-subject decoding results for all 27 MEG-MASC subjects: **phoneme identity** (39 classes), **phoneme
 voicing** (voiced vs. unvoiced) and **word meaning** (word2vec embeddings). Every decoder has scores per
-fold, a 100-permutation test, per-trial predictions and a time-resolved version.
+fold, a 100-permutation test, per-trial predictions and a time-resolved version. The same repository also has
+the results of two **deep decoders** (EEGNet and a CNN–transformer) trained on all subjects pooled, in `deep/`:
+see [Deep decoders](#deep-decoders).
 
 - Input data: the epoched MEG in [neelnair6/meg-masc-epochs](https://huggingface.co/datasets/neelnair6/meg-masc-epochs)
   (208 sensors, 100 Hz, −0.5 to 1.0 s around each phoneme or word onset).
 - Results: [aretim/meg-masc-decoding-results](https://huggingface.co/datasets/aretim/meg-masc-decoding-results)
-  on Hugging Face, about 220 MB with 12 files per subject.
-- Code: [`decode_subjects.py`](decode_subjects.py), the script version of [`playground.ipynb`](playground.ipynb).
-  See [Rerunning](#rerunning) below.
+  on Hugging Face: about 220 MB of linear results (12 files per subject) and about 490 MB of deep results in `deep/`.
+- Code: [`decode_subjects.py`](decode_subjects.py), the script version of [`playground.ipynb`](playground.ipynb), and
+  [`../deep_decoding/`](../deep_decoding) for the deep decoders. See [Rerunning](#rerunning) below.
+- Figures for the write-up: [`plot_results.py`](plot_results.py) writes them to [`figures/`](figures).
 
 ## Download
 
@@ -25,6 +28,10 @@ hf download aretim/meg-masc-decoding-results --repo-type dataset --include "sub-
 # only the summaries and time courses (skips the large prediction CSVs)
 hf download aretim/meg-masc-decoding-results --repo-type dataset \
     --include "*/summary.json" --include "*/timeresolved_*.csv" --local-dir ./decoding_results
+
+# deep decoders: everything, or only scores and predictions (skips the model weights)
+hf download aretim/meg-masc-decoding-results --repo-type dataset --include "deep/*" --local-dir ./decoding_results
+hf download aretim/meg-masc-decoding-results --repo-type dataset --include "deep/*" --exclude "*.pt" --local-dir ./decoding_results
 ```
 
 The same downloads from Python:
@@ -208,6 +215,83 @@ confusion = pd.crosstab(p["true"], p["pred"], normalize="index")
   0.028 at 0.13 s, against a chance level of 0.026.
 - p-values come from 100 permutations, so 0.0099 is the floor. Many subjects reach it.
 - No correction for multiple comparisons has been applied, across subjects or across time points.
+
+## Deep decoders
+
+Two deep models per task, trained on all 27 subjects pooled (code and method in [`../deep_decoding/`](../deep_decoding)).
+They use the same trials, post-onset windows, folds (fold k tests the same story) and scoring as the linear decoders
+above, so the two can be compared trial by trial.
+
+| Run (`deep/<run>/`) | Model | Target |
+|---|---|---|
+| `phoneme_eegnet`, `phoneme_cnntransformer` | EEGNet, CNN–transformer | phoneme (39 classes) |
+| `voicing_eegnet`, `voicing_cnntransformer` | same | voiced (0/1) |
+| `semantic_eegnet_w2v`, `semantic_cnntransformer_w2v` | same | word2vec, as the ridge decoder |
+| `semantic_eegnet_lm`, `semantic_cnntransformer_lm` | same | GPT-2 layer-8 contextual embedding |
+
+Mean over the 27 subjects (each subject averaged over the 4 folds), with the linear decoder for comparison:
+
+| Task | Linear | EEGNet | CNN–transformer | Chance |
+|---|---|---|---|---|
+| phoneme | 0.0333 | 0.0393 | 0.0368 | 0.026 |
+| voicing | 0.513 | 0.559 | 0.526 | 0.5 |
+| semantic, word2vec | 0.0505 | 0.0642 | 0.0661 | ~0.050 (permutation null) |
+| semantic, GPT-2 | – | 0.0635 | 0.0601 | ~0.050 |
+
+Every deep decoder beats the linear one (paired Wilcoxon over subjects, p < 10⁻⁶). The deep decoders have no
+permutation test, so compare them with the linear decoders' `null_mean` (see [Notes](#notes-and-caveats-1) below).
+
+### Files
+
+```
+deep/
+  comparison/
+    per_subject.csv       subject, task, model, score (mean over 4 folds), n_folds; linear rows included (LDA, ridge)
+    summary.csv           one row per task x model: means, SEM, deep - linear, Wilcoxon p-values
+  <run>/fold_<k>/
+    scores.csv            one row per subject: subject, fold, test_task, score, chance (nominal), n_trials
+    predictions.csv.gz    one row per test trial of every subject (the held-out story)
+    history.csv           per epoch: train_loss, val_score, lr, seconds
+    config.json           settings, sizes, best epoch, GPU, timing
+    model.pt              PyTorch state dict of the best epoch (by validation score)
+```
+
+`predictions.csv.gz` has the same columns as the linear prediction files, plus `subject`:
+
+- phoneme, voicing: `subject`, `trial_index`, `fold`, `true`, `pred`, `correct`, `story`, `session`, `task`, `onset`,
+  `recording_trial`.
+- semantic: `subject`, `trial_index`, `fold`, `true`, `hit_top10`, `rank_true`, `cos_true`, `top10` (the 10 closest
+  words joined with `;`), `story`, `session`, `task`, `onset`, `recording_trial`. The candidate words are the
+  subject's 250 in `sub-XX/vocab.csv`.
+
+### Joining deep and linear predictions
+
+`trial_index` is the same trial in both (checked: every trial matches, with identical true label, onset and fold).
+Join a subject's deep rows to its linear file on `trial_index`, which also brings in `phoneme`, `word` and
+`position`, which the deep files lack:
+
+```python
+import pandas as pd
+
+root = "decoding_results"
+deep = pd.concat(pd.read_csv(f"{root}/deep/phoneme_eegnet/fold_{k}/predictions.csv.gz") for k in range(4))
+deep = deep[deep["subject"] == "sub-01"]
+lin = pd.read_csv(f"{root}/sub-01/predictions_phoneme.csv")
+both = lin.merge(deep[["trial_index", "pred", "correct"]], on="trial_index", suffixes=("_linear", "_deep"))
+```
+
+### Notes and caveats
+
+- **No permutation test.** One would need 100 retrainings. Compare with the linear decoders' permutation null instead.
+- **No time-resolved version.** Each deep model was trained on the whole post-onset window (0–0.5 s for phonemes,
+  0–1.0 s for words).
+- **Pooled training.** The deep models differ from the linear ones both in architecture and in training on all
+  subjects rather than one, so a difference between them cannot be put down to either alone.
+- **Semantic `chance` in `scores.csv` is nominal** (10/250). As for the linear decoder, the empirical chance depends
+  on the held-out story (0.040–0.061); compare with the linear `null_mean`, story by story.
+- **Class weights.** Phoneme decoders use inverse square-root class weights (capped at 10× the mean), voicing uses
+  inverse class weights.
+- **Single run.** One random seed and fixed hyperparameters per model.
 
 ## Rerunning
 
