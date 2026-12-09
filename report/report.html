@@ -123,7 +123,7 @@ out-of-fold prediction. This is stricter than the 80/10/10 story split in the pr
 </table>
 <p>Against the proposal's success criteria: phoneme identity and voicing are above chance in 100% of tested
 subjects (target ≥ 80%); the ridge semantic decoder reaches 7.0% top-10 (target ≥ 5%, the linear baseline of
-d'Ascoli et al., 2024). The deep-model criteria were not tested (Section 7).</p>
+d'Ascoli et al., 2024). Deep models beat the linear baselines (Section 5.6).</p>
 
 <h3>5.2 Per-subject phoneme decoding</h3>
 <table>
@@ -148,6 +148,25 @@ d'Ascoli et al., 2024). The deep-model criteria were not tested (Section 7).</p>
 <figure><img src="figures/phoneme_confusion.png" style="width:62%"><figcaption>Figure 5. Confusion matrix of phoneme identity after averaging recordings (rows normalized). Predictions concentrate on a few columns, mostly frequent phonemes, which is why balanced accuracy is the fair metric.</figcaption></figure>
 
 
+<h3>5.6 All 27 subjects and deep decoders</h3>
+<p>The same linear decoders were also run on every one of the 27 subjects, single trial, with 100 permutations
+each (<code>decoding/decode_subjects.py</code>). Phoneme identity (3.33%, chance 2.6%) and voicing (51.3%) are significant
+in 27/27 subjects; single-trial word meaning with word2vec targets is at chance (5.05% vs. 5.03% null), consistent
+with Section 5.3: word meaning needs averaging. Two deep decoders trained on all subjects pooled, with a
+subject-specific input layer (<code>deep_decoding/</code>), beat the linear baselines in nearly every subject
+(paired one-sided Wilcoxon):</p>
+<table>
+<tr><th>Task</th><th>Model</th><th class="n">Deep</th><th class="n">Linear</th><th class="n">Better in</th><th class="n">p</th></tr>
+<tr><td>Phoneme identity</td><td>EEGNet</td><td class="n">3.93%</td><td class="n">3.33%</td><td class="n">27/27</td><td class="n">7.5e-9</td></tr>
+<tr><td>Phoneme identity</td><td>CNN–Transformer</td><td class="n">3.68%</td><td class="n">3.33%</td><td class="n">27/27</td><td class="n">7.5e-9</td></tr>
+<tr><td>Voicing</td><td>EEGNet</td><td class="n">55.9%</td><td class="n">51.3%</td><td class="n">27/27</td><td class="n">7.5e-9</td></tr>
+<tr><td>Word meaning (word2vec)</td><td>CNN–Transformer</td><td class="n">6.61%</td><td class="n">5.05%</td><td class="n">27/27</td><td class="n">7.5e-9</td></tr>
+<tr><td>Word meaning (word2vec)</td><td>EEGNet</td><td class="n">6.42%</td><td class="n">5.05%</td><td class="n">26/27</td><td class="n">1.5e-8</td></tr>
+<tr><td>Word meaning (GPT-2)</td><td>EEGNet</td><td class="n">6.35%</td><td class="n">5.05%</td><td class="n">26/27</td><td class="n">7.5e-8</td></tr>
+</table>
+<figure><img src="../decoding/figures/fig5_deep_vs_linear.png" style="width:80%"><figcaption>Figure 6. Deep decoders vs. linear baselines, per subject, single trial (all 27 subjects).</figcaption></figure>
+<p>This meets the proposal's third criterion: learned features significantly outperform the linear baselines on both tasks.</p>
+
 <h2>6. Interactive dashboard</h2>
 <p>The dashboard (<code>dashboard/app.py</code>, Plotly Dash) replays story lw1 word by word. For each word it shows:</p>
 <ul>
@@ -159,14 +178,14 @@ d'Ascoli et al., 2024). The deep-model criteria were not tested (Section 7).</p>
 <p>A play button steps through the story; arrow keys and a slider move between words. Because predictions are
 precomputed, each update is well under the 200 ms target. <code>dashboard/export_static.py</code> writes the same
 dashboard as one self-contained HTML file for sharing without a server.</p>
-<figure><img src="figures/dashboard.png" style="width:78%"><figcaption>Figure 6. The dashboard on the word “from”, decoded exactly (top-1) after averaging 22 recordings.</figcaption></figure>
+<figure><img src="figures/dashboard.png" style="width:78%"><figcaption>Figure 7. The dashboard on the word “from”, decoded exactly (top-1) after averaging 22 recordings.</figcaption></figure>
 
 <h2>7. Limitations and future work</h2>
 <ul>
 <li><b>Single-trial accuracy is low.</b> Natural listening gives weak, overlapping responses to each word and phoneme. Clear decoding needs averaging over listeners, which a real-time BCI for one user cannot do; it would instead need more data per user or stronger models.</li>
-<li><b>Deep models not yet run.</b> The proposal's EEGNet and contrastive CNN–transformer (d'Ascoli et al., 2024) are the natural next step; the contrastive model trained across subjects with a subject layer is expected to beat ridge.</li>
+<li><b>Deep models are modest.</b> EEGNet and the CNN–transformer beat the linear baselines in almost every subject, but absolute single-trial accuracy remains low; larger pretrained models are the natural next step.</li>
 <li><b>Foundation models.</b> Meta's Universal Brain Model (2026) accepts MEG directly and is a promising frozen feature extractor. MEG-MASC is part of its pretraining set, so a fair test must use stories it held out.</li>
-<li><b>Coverage.</b> Phonemes used 5 subjects and words 12, out of 27; leave-one-subject-out generalization was not tested.</li>
+<li><b>Coverage.</b> The averaged analyses and dashboard use 5 (phonemes) and 12 (words) subjects; the single-trial and deep analyses use all 27. Leave-one-subject-out generalization was not tested.</li>
 <li><b>Preprocessing.</b> As in the MEG-MASC paper, no ICA or bad-channel interpolation was applied.</li>
 </ul>
 
@@ -195,7 +214,8 @@ python dashboard/app.py --bundle results/words/dashboard     # http://127.0.0.1:
 <tr><th>Path</th><th>Contents</th></tr>
 <tr><td><code>dataset/</code></td><td>OSF download script, 20 s sample recording</td></tr>
 <tr><td><code>preprocessing/</code></td><td>epoching, SLURM scripts, decoding sanity check</td></tr>
-<tr><td><code>decoding/</code></td><td>word-meaning and phoneme decoders</td></tr>
+<tr><td><code>decoding/</code></td><td>word-meaning and phoneme decoders; all-subject linear decoding and figures</td></tr>
+<tr><td><code>deep_decoding/</code></td><td>EEGNet and CNN–transformer decoders</td></tr>
 <tr><td><code>dashboard/</code></td><td>Dash app, bundle builder, static HTML export</td></tr>
 <tr><td><code>results/</code></td><td>metrics and predictions from the runs in this report</td></tr>
 <tr><td><code>report/</code></td><td>this report and its figures</td></tr>

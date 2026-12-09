@@ -26,6 +26,11 @@ The full write-up is in [`report/report.pdf`](report/report.pdf).
 - Phoneme information peaks 0.2–0.3 s after onset and fades by 0.5 s; word meaning stays decodable up to 1 s.
 - Averaging predictions over repeated hearings (subjects × sessions) is the biggest lever on accuracy.
 
+Across **all 27 subjects** (single trial, [`decoding/`](decoding/README.md)), phoneme identity and voicing are
+significant in 27/27 subjects, and the deep decoders in [`deep_decoding/`](deep_decoding/README.md) (EEGNet and a
+CNN–transformer trained on pooled subjects) beat the linear baselines in 26–27 of 27 subjects on phonemes, voicing
+and word meaning (Wilcoxon p < 1e-7).
+
 ![Time-resolved decoding](report/figures/time_resolved.png)
 
 ## Pipeline
@@ -92,7 +97,8 @@ skipped to inspect the numbers.
 |---|---|
 | [`dataset/`](dataset/) | MEG-MASC download script, 20 s sample recording |
 | [`preprocessing/`](preprocessing/) | epoching, cluster scripts, decoding sanity check |
-| [`decoding/`](decoding/) | word-meaning and phoneme decoders |
+| [`decoding/`](decoding/) | word-meaning and phoneme decoders, all-subject linear decoding and figures |
+| [`deep_decoding/`](deep_decoding/) | EEGNet and CNN–transformer decoders |
 | [`dashboard/`](dashboard/) | Dash app, bundle builder, static HTML export |
 | [`results/`](results/) | metrics (`metrics.json`) and per-word / per-phoneme predictions |
 | [`report/`](report/) | final report (PDF and HTML source) and figures |
@@ -101,7 +107,6 @@ skipped to inspect the numbers.
 ## Limitations and next steps
 
 - Single-trial accuracy is low; strong results need averaging over listeners.
-- The deep models from the proposal (EEGNet, contrastive CNN–transformer) are the next step.
 - Foundation models such as Meta's Universal Brain Model could serve as frozen feature extractors, tested on
   stories held out of their pretraining.
 
