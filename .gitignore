@@ -3,3 +3,4 @@ __pycache__/
 # large dashboard bundles: regenerate with dashboard/build_bundle.py
 results/*/dashboard/
 cache/
+logs/

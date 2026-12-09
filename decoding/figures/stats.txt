@@ -1,0 +1,33 @@
+== Whole-window decoding (27 subjects)
+phoneme   mean 0.0333 +/- 0.0006 SEM (range 0.0287-0.0423), null mean 0.0257, 29.6% above null; p<.05 uncorrected 27/27, FDR 27/27; group Wilcoxon vs null W=378, p=7.5e-09
+voicing   mean 0.5127 +/- 0.0020 SEM (range 0.5035-0.5422), null mean 0.5000, 2.5% above null; p<.05 uncorrected 27/27, FDR 27/27; group Wilcoxon vs null W=378, p=7.5e-09
+semantic  mean 0.0505 +/- 0.0002 SEM (range 0.0487-0.0529), null mean 0.0503, 0.4% above null; p<.05 uncorrected 7/27, FDR 0/27; group Wilcoxon vs null W=231, p=0.16
+
+== Time-resolved decoding (50 ms window, 10 ms steps)
+phoneme   group peak 0.0277 at 0.13 s (reference 0.0256); median per-subject peak latency (0-0.5 s) 0.15 s; FDR-significant windows: 127/147, from -0.47 to 0.98 s
+          pre-onset (t<0) mean 0.0258, significant pre-onset windows 36/48
+semantic  group peak 0.0501 at 0.28 s (reference 0.0499); median per-subject peak latency (0-0.5 s) 0.28 s; FDR-significant windows: 0/147
+
+== Phoneme recall (pooled over subjects)
+correlation of recall with log frequency r = 0.69
+highest recall: ah 0.199, t 0.145, ih 0.109, n 0.102, s 0.099, d 0.070
+phonemes with recall above chance: 12/39
+most predicted: ah 16.8%, t 12.0%, ih 9.1%, n 8.7%, s 5.9%
+voicing: 75.8% of trials voiced, 95.4% predicted voiced
+
+== Semantic decoding by held-out story (fold)
+The_Black_Willow: observed 0.0400, null 0.0401, median vocabulary words present 226/250
+easy_money: observed 0.0488, null 0.0483, median vocabulary words present 207/250
+cable_spool_fort: observed 0.0623, null 0.0614, median vocabulary words present 163/250
+lw1: observed 0.0508, null 0.0513, median vocabulary words present 100/250
+ridge alpha chosen: [1000000.0]
+
+== Deep vs. linear (mean over 4 folds per subject; paired one-sided Wilcoxon vs. linear)
+phoneme   EEGNet                 0.0393 vs linear 0.0333 (+18.3%), better in 27/27, p=7.5e-09
+phoneme   CNN– Transformer       0.0368 vs linear 0.0333 (+10.6%), better in 27/27, p=7.5e-09
+voicing   EEGNet                 0.5594 vs linear 0.5127 (+9.1%), better in 27/27, p=7.5e-09
+voicing   CNN– Transformer       0.5256 vs linear 0.5127 (+2.5%), better in 27/27, p=7.5e-09
+semantic  EEGNet word2vec        0.0642 vs linear 0.0505 (+27.3%), better in 26/27, p=1.5e-08
+semantic  EEGNet GPT-2           0.0635 vs linear 0.0505 (+25.8%), better in 26/27, p=7.5e-08
+semantic  CNN–Tr. word2vec       0.0661 vs linear 0.0505 (+30.9%), better in 27/27, p=7.5e-09
+semantic  CNN–Tr. GPT-2          0.0601 vs linear 0.0505 (+19.1%), better in 24/27, p=8.2e-07
