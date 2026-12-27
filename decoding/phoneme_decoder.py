@@ -32,15 +32,51 @@ EDGES = np.round(np.arange(-0.2, 0.601, 0.05), 3)
 CENTERS = (EDGES[:-1] + EDGES[1:]) / 2
 
 
+def phoneme_epoch_files(epochs_dir, sub):
+    return sorted(Path(epochs_dir).glob(f"sub-{sub}/*_phonemes_X.npy"))
+
+
+def file_metadata(path):
+    stat = path.stat()
+    return {"path": str(path.resolve()), "size": stat.st_size, "mtime_ns": stat.st_mtime_ns}
+
+
+def cache_metadata(epochs_dir, sub):
+    """Fingerprint the epoch files used to build one subject's cached features."""
+    files = []
+    for f in phoneme_epoch_files(epochs_dir, sub):
+        label_file = Path(str(f).replace("_X.npy", "_labels.tsv"))
+        files.append({"features": file_metadata(f), "labels": file_metadata(label_file)})
+    if not files:
+        raise FileNotFoundError(f"no phoneme epoch files for sub-{sub} in {epochs_dir}")
+    return {
+        "version": 1,
+        "subject": str(sub),
+        "epochs_dir": str(Path(epochs_dir).resolve()),
+        "edges": EDGES.tolist(),
+        "files": files,
+    }
+
+
+def cache_matches(path, expected):
+    try:
+        return json.loads(path.read_text()) == expected
+    except (OSError, json.JSONDecodeError):
+        return False
+
+
 def binned_subject(epochs_dir, sub, cache_dir):
     """(phonemes, 208, 16) float16 features from -0.2 to 0.6 s, and the label table, cached."""
-    cf, cl = Path(cache_dir) / f"sub-{sub}_F.npy", Path(cache_dir) / f"sub-{sub}_labels.tsv"
-    if cf.exists() and cl.exists():
+    cf = Path(cache_dir) / f"sub-{sub}_F.npy"
+    cl = Path(cache_dir) / f"sub-{sub}_labels.tsv"
+    cm = Path(cache_dir) / f"sub-{sub}_cache.json"
+    expected_cache = cache_metadata(epochs_dir, sub)
+    if cf.exists() and cl.exists() and cm.exists() and cache_matches(cm, expected_cache):
         return np.load(cf), pd.read_csv(cl, sep="\t", dtype={"subject": str, "session": str, "task": str})
     info = json.loads((Path(epochs_dir) / "epochs_info.json").read_text())
     T = np.array(info["times"])
     feats, labs = [], []
-    for f in sorted(Path(epochs_dir).glob(f"sub-{sub}/*_phonemes_X.npy")):
+    for f in phoneme_epoch_files(epochs_dir, sub):
         X = np.load(f, mmap_mode="r")
         out = np.zeros((len(X), X.shape[1], len(CENTERS)), np.float16)
         for i in range(0, len(X), 4000):
@@ -54,6 +90,7 @@ def binned_subject(epochs_dir, sub, cache_dir):
     Path(cache_dir).mkdir(parents=True, exist_ok=True)
     np.save(cf, F)
     lab.to_csv(cl, sep="\t", index=False)
+    cm.write_text(json.dumps(expected_cache, indent=1))
     return F, lab
 
 
@@ -85,7 +122,7 @@ def perm_p(y, pred, score, n, rng):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--epochs-dir", default=None)
+    p.add_argument("--epochs-dir", required=True)
     p.add_argument("--subjects", nargs="+", default=["01"])
     p.add_argument("--cache-dir", default="cache/phonemes")
     p.add_argument("--n-perm", type=int, default=200)
